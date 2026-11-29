@@ -108,6 +108,7 @@ class RoomActivity : AppCompatActivity() {
     private var sawPlayback = false
     private var clockPosition = 0.0
     private var clockAt = 0L
+    private var holdRoomClockUntil = 0L
     private val slowNames = mutableListOf<String>()
     private lateinit var bufferSpinner: ProgressBar
     private lateinit var bufferCaution: ImageView
@@ -847,8 +848,8 @@ class RoomActivity : AppCompatActivity() {
     }
 
     private fun syncHeartbeat() {
-        val code = currentRoomCode ?: return
-        if (loadedUrl == null || localBuffering || !sawPlayback) return
+        if (System.currentTimeMillis() < holdRoomClockUntil) return
+        if (currentRoomCode == null || loadedUrl == null || localBuffering || !sawPlayback) return
         val playing = if (usingExo) exoPlayer?.isPlaying == true else playPauseBtn.text == "Pause"
         if (!playing) return
         if (usingExo) {
@@ -892,6 +893,9 @@ class RoomActivity : AppCompatActivity() {
 
     private fun applyRemote(position: Double, playing: Boolean) {
         applyingRemote = true
+        holdRoomClockUntil = System.currentTimeMillis() + 3000
+        clockPosition = position
+        clockAt = System.currentTimeMillis()
         if (usingExo) {
             exoPlayer?.seekTo((position * 1000).toLong())
             exoPlayer?.playWhenReady = playing
@@ -904,11 +908,16 @@ class RoomActivity : AppCompatActivity() {
     }
 
     private fun seekYoutube(deltaSec: Double) {
+        val ahead = if (deltaSec < 0) "false" else "true"
         val js = "(function(){if(!window.player||!player.getCurrentTime)return '';" +
             "var t=Math.max(0,player.getCurrentTime()+(" + deltaSec + "));" +
-            "window.suppressUntil=Date.now()+1800;player.seekTo(t,true);return ''+t;})()"
+            "window.suppressUntil=Date.now()+3000;player.seekTo(t," + ahead + ");return ''+t;})()"
+        holdRoomClockUntil = System.currentTimeMillis() + 3000
         playerWebView.evaluateJavascript(js) { raw ->
             val t = raw?.trim()?.trim('"')?.toDoubleOrNull() ?: return@evaluateJavascript
+            clockPosition = t
+            clockAt = System.currentTimeMillis()
+            publishClock(t)
             pushState(t, true, if (deltaSec > 0) "+10" else "-10")
             flash(if (deltaSec > 0) "+10" else "-10")
         }
@@ -921,6 +930,10 @@ class RoomActivity : AppCompatActivity() {
             val duration = (exoPlayer?.duration ?: 0L) / 1000.0
             var target = (now + deltaSec).coerceAtLeast(0.0)
             if (duration > 0) target = target.coerceAtMost(duration)
+            holdRoomClockUntil = System.currentTimeMillis() + 3000
+            clockPosition = target
+            clockAt = System.currentTimeMillis()
+            publishClock(target)
             pushState(target, exoPlayer?.playWhenReady == true, if (deltaSec > 0) "+10" else "-10")
             applyingRemote = true
             exoPlayer?.seekTo((target * 1000).toLong())
@@ -1527,6 +1540,10 @@ class RoomActivity : AppCompatActivity() {
             override fun onStopTrackingTouch(seekBar: SeekBar) {
                 userSeeking = false
                 val sec = seekBar.progress / 1000.0
+                holdRoomClockUntil = System.currentTimeMillis() + 3000
+                clockPosition = sec
+                clockAt = System.currentTimeMillis()
+                publishClock(sec)
                 if (usingExo) {
                     pushState(sec, exoPlayer?.playWhenReady == true)
                     applyingRemote = true
@@ -1726,6 +1743,7 @@ class RoomActivity : AppCompatActivity() {
 
     private fun setLocalBuffering(on: Boolean) {
         if (!::bufferSpinner.isInitialized) return
+        if (System.currentTimeMillis() < holdRoomClockUntil) return
         if (on == localBuffering) return
         localBuffering = on
         bufferSpinner.visibility = if (on) View.VISIBLE else View.GONE
@@ -1749,6 +1767,7 @@ class RoomActivity : AppCompatActivity() {
     }
 
     private fun catchUpToRoom() {
+        if (System.currentTimeMillis() < holdRoomClockUntil) return
         if (clockAt <= 0L || loadedUrl == null || userPaused) return
         val elapsed = ((System.currentTimeMillis() - clockAt) / 1000.0).coerceIn(0.0, 8.0)
         val target = clockPosition + elapsed
