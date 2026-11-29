@@ -132,10 +132,10 @@ object VideoTitles {
 
     private fun decode(value: String): String {
         return value
-            .replace("&", "&")
-            .replace(""", "\"")
-            .replace("&#39;", "'")
-            .replace("<", "<")
-            .replace(">", ">")
+            .replace("\u0026amp;", "\u0026")
+            .replace("\u0026quot;", "\"")
+            .replace("\u0026#39;", "'")
+            .replace("\u0026lt;", "<")
+            .replace("\u0026gt;", ">")
     }
 }
