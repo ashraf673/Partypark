@@ -9,6 +9,7 @@ import android.os.Bundle
 import android.util.Log
 import android.widget.EditText
 import android.widget.ImageView
+import android.widget.PopupMenu
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -79,8 +80,8 @@ class MainActivity : AppCompatActivity() {
 
         roomAdapter = RoomListAdapter(roomItems, { entry ->
             openRoom(entry.code)
-        }, { entry ->
-            confirmDelete(entry)
+        }, { entry, anchor ->
+            showRoomCardMenu(entry, anchor)
         })
         roomsList.layoutManager = LinearLayoutManager(this)
         roomsList.adapter = roomAdapter
@@ -240,8 +241,28 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun showRoomCardMenu(entry: RoomEntry, anchor: android.view.View) {
+        val popup = PopupMenu(this, anchor)
+        popup.menu.add("Room lock")
+        popup.menu.add("Delete")
+        popup.setOnMenuItemClickListener { item ->
+            when (item.title.toString()) {
+                "Room lock" -> RoomLock.showSettings(this, entry.code)
+                "Delete" -> confirmDelete(entry)
+            }
+            true
+        }
+        popup.show()
+    }
+
     private fun openRoom(code: String) {
-        startActivity(Intent(this, RoomActivity::class.java).putExtra("room_code", code))
+        RoomLock.ask(this, code) { wipe ->
+            startActivity(
+                Intent(this, RoomActivity::class.java)
+                    .putExtra("room_code", code)
+                    .putExtra("wipe_room", wipe)
+            )
+        }
     }
 
     private fun joinedRooms(): MutableList<String> {
