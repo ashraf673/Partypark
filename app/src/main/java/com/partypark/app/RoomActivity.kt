@@ -615,6 +615,7 @@ class RoomActivity : AppCompatActivity() {
         loadedUrl = null
         lastAppliedTs = 0L
         hidePlayerControls()
+        showPlayerBox(false)
         overlayMessages.clear()
         overlayHidden = true
         overlayArmed = false
@@ -784,7 +785,13 @@ class RoomActivity : AppCompatActivity() {
     }
 
     private fun onPlayerSnapshot(snapshot: DataSnapshot) {
-        val url = snapshot.child("url").getValue(String::class.java) ?: return
+        val url = snapshot.child("url").getValue(String::class.java)
+        if (url.isNullOrBlank()) {
+            if (loadedUrl != null || playerContainer.visibility == View.VISIBLE) stopLocalVideo()
+            showPlayerBox(false)
+            return
+        }
+        showPlayerBox(true)
         val position = numberOf(snapshot, "position")
         val playing = snapshot.child("playing").getValue(Boolean::class.java) ?: true
         val actionTs = longOf(snapshot, "actionTs")
@@ -975,19 +982,90 @@ class RoomActivity : AppCompatActivity() {
     private fun showRoomMenu(anchor: View) {
         val popup = PopupMenu(this, anchor)
         popup.menu.add("Settings")
-        popup.menu.add("Full screen")
+        popup.menu.add("Clear chat")
+        popup.menu.add("Clear video")
+        popup.menu.add("Clear room")
         popup.menu.add("Share")
         popup.menu.add("Leave")
         popup.setOnMenuItemClickListener { item ->
             when (item.title.toString()) {
                 "Settings" -> showRoomSettings()
-                "Full screen" -> toggleManualFullscreen()
+                "Clear chat" -> confirmClear("Clear chat", "Remove every message in this room?") { clearChat() }
+                "Clear video" -> confirmClear("Clear video", "Remove the video from this room?") { clearVideo() }
+                "Clear room" -> confirmClear("Clear room", "Remove the video and every message?") {
+                    clearVideo()
+                    clearChat()
+                }
                 "Share" -> shareRoom()
                 "Leave" -> leaveRoom()
             }
             true
         }
         popup.show()
+    }
+
+    private fun confirmClear(title: String, message: String, onYes: () -> Unit) {
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setMessage(message)
+            .setPositiveButton("Clear") { _, _ -> onYes() }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun clearChat() {
+        val code = currentRoomCode ?: return
+        db.child("rooms").child(code).child("messages").removeValue()
+        messages.clear()
+        overlayMessages.clear()
+        chatAdapter.notifyDataSetChanged()
+        renderOverlay()
+    }
+
+    private fun clearVideo() {
+        val code = currentRoomCode ?: return
+        db.child("rooms").child(code).child("player").setValue(mapOf(
+            "url" to "",
+            "position" to 0.0,
+            "playing" to false,
+            "actionTs" to System.currentTimeMillis(),
+            "by" to myDeviceId(),
+            "skip" to ""
+        ))
+        db.child("rooms").child(code).child("queue").removeValue()
+        db.child("rooms").child(code).child("history").removeValue()
+        stopLocalVideo()
+        showPlayerBox(false)
+    }
+
+    private fun stopLocalVideo() {
+        loadedUrl = null
+        youtubeMode = false
+        sawPlayback = false
+        localBuffering = false
+        reportedBuffer = false
+        videoQueue.clear()
+        playHistory.clear()
+        updateQueueText()
+        exoPlayer?.stop()
+        exoPlayer?.clearMediaItems()
+        if (::playerWebView.isInitialized) playerWebView.loadUrl("about:blank")
+        playerView?.visibility = View.GONE
+        hidePlayerControls()
+        if (::bufferSpinner.isInitialized) bufferSpinner.visibility = View.GONE
+    }
+
+    private fun showPlayerBox(show: Boolean) {
+        if (!::playerContainer.isInitialized) return
+        if (!show && fullscreen) {
+            forcedFullscreen = false
+            holdChrome = true
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            setWatchFullscreen(false)
+        }
+        playerContainer.visibility = if (show) View.VISIBLE else View.GONE
+        val queue = findViewById<View>(R.id.queue_text)
+        queue.visibility = if (show && !fullscreen) View.VISIBLE else View.GONE
     }
 
     private fun showMediaSources(replace: Boolean) {
@@ -1245,6 +1323,7 @@ class RoomActivity : AppCompatActivity() {
     }
 
     private fun loadVideo(url: String, startSec: Double, playing: Boolean) {
+        showPlayerBox(true)
         playerPlaceholder.visibility = View.GONE
         driveFallbackId = null
         youtubeMode = false
@@ -1458,7 +1537,7 @@ class RoomActivity : AppCompatActivity() {
         val inRoom = roomLayout.visibility == View.VISIBLE
         val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         if (!landscape && !forcedFullscreen) holdChrome = false
-        setWatchFullscreen(inRoom && !holdChrome && (landscape || forcedFullscreen))
+        setWatchFullscreen(inRoom && !loadedUrl.isNullOrBlank() && !holdChrome && (landscape || forcedFullscreen))
     }
 
     private fun toggleManualFullscreen() {
