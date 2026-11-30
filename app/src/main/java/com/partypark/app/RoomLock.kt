@@ -60,15 +60,13 @@ object RoomLock {
         wrap.setPadding(48, 24, 48, 0)
         val mainInput = EditText(activity)
         mainInput.hint = "Password"
-        mainInput.setText(prefs(activity).getString(mainKey(code), ""))
+        mainInput.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
         val emergencySwitch = SwitchCompat(activity)
         emergencySwitch.text = "Emergency"
         val emergencyInput = EditText(activity)
         emergencyInput.hint = "Emergency password"
-        val savedEmergency = prefs(activity).getString(emergencyKey(code), "").orEmpty()
-        emergencyInput.setText(savedEmergency)
-        emergencySwitch.isChecked = savedEmergency.isNotBlank()
-        emergencyInput.visibility = if (emergencySwitch.isChecked) View.VISIBLE else View.GONE
+        emergencyInput.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        emergencyInput.visibility = View.GONE
         emergencySwitch.setOnCheckedChangeListener { _, on ->
             emergencyInput.visibility = if (on) View.VISIBLE else View.GONE
         }
@@ -80,7 +78,6 @@ object RoomLock {
             .setView(wrap)
             .setPositiveButton("Lock", null)
             .setNegativeButton("Cancel", null)
-            .setNeutralButton(if (isLocked(activity, code)) "Remove lock" else "Close", null)
             .create()
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
@@ -106,12 +103,35 @@ object RoomLock {
                 Toast.makeText(activity, "Room locked on this phone", Toast.LENGTH_SHORT).show()
                 dialog.dismiss()
             }
-            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
-                if (isLocked(activity, code)) clear(activity, code)
-                dialog.dismiss()
-            }
         }
         dialog.show()
+    }
+
+    fun confirmRemove(activity: AppCompatActivity, code: String, onRemoved: (wipe: Boolean) -> Unit) {
+        val main = prefs(activity).getString(mainKey(code), "").orEmpty()
+        val emergency = prefs(activity).getString(emergencyKey(code), "").orEmpty()
+        val input = EditText(activity)
+        input.hint = "Password"
+        input.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        AlertDialog.Builder(activity)
+            .setTitle("Remove lock")
+            .setView(input)
+            .setPositiveButton("Remove") { _, _ ->
+                val typed = input.text.toString().trim()
+                when {
+                    typed == main && main.isNotEmpty() -> {
+                        clear(activity, code)
+                        onRemoved(false)
+                    }
+                    emergency.isNotBlank() && typed == emergency -> {
+                        clear(activity, code)
+                        onRemoved(true)
+                    }
+                    else -> Toast.makeText(activity, "Wrong password", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun mainKey(code: String) = "roomLock_$code"

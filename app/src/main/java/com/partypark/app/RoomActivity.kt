@@ -1086,16 +1086,34 @@ class RoomActivity : AppCompatActivity() {
 
     private fun showRoomCardMenu(entry: RoomEntry, anchor: View) {
         val popup = PopupMenu(this, anchor)
-        popup.menu.add("Room lock")
+        val label = if (RoomLock.isLocked(this, entry.code)) "Remove lock" else "Room lock"
+        popup.menu.add(label)
         popup.menu.add("Delete")
         popup.setOnMenuItemClickListener { item ->
             when (item.title.toString()) {
                 "Room lock" -> RoomLock.showSettings(this, entry.code)
+                "Remove lock" -> RoomLock.confirmRemove(this, entry.code) { wipe ->
+                    if (wipe) wipeRoomContent(entry.code)
+                }
                 "Delete" -> confirmDelete(entry)
             }
             true
         }
         popup.show()
+    }
+
+    private fun wipeRoomContent(code: String) {
+        db.child("rooms").child(code).child("messages").removeValue()
+        db.child("rooms").child(code).child("queue").removeValue()
+        db.child("rooms").child(code).child("history").removeValue()
+        db.child("rooms").child(code).child("player").setValue(mapOf(
+            "url" to "",
+            "position" to 0.0,
+            "playing" to false,
+            "actionTs" to System.currentTimeMillis(),
+            "by" to myDeviceId(),
+            "skip" to ""
+        ))
     }
 
     private fun clearRoomQuietly() {
